@@ -2754,7 +2754,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plcpak-app"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "plcpak-core",
  "serde",
@@ -2766,7 +2766,7 @@ dependencies = [
 
 [[package]]
 name = "plcpak-benchgen"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "anyhow",
  "hex",
@@ -2776,7 +2776,7 @@ dependencies = [
 
 [[package]]
 name = "plcpak-cli"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "assert_cmd",
  "ctrlc",
@@ -2789,7 +2789,7 @@ dependencies = [
 
 [[package]]
 name = "plcpak-core"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "chrono",
  "criterion",
@@ -2811,7 +2811,7 @@ dependencies = [
 
 [[package]]
 name = "plcpak-tui"
-version = "2.0.0-alpha.1"
+version = "2.0.0-alpha.2"
 dependencies = [
  "ctrlc",
  "plcpak-cli",
