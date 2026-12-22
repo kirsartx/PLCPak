@@ -234,7 +234,15 @@ impl App {
 
     fn on_key(&mut self, key: KeyEvent) {
         if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('c') {
-            if matches!(self.screen, Screen::Running | Screen::Confirm(..)) {
+            if matches!(self.screen, Screen::Confirm(..)) {
+                self.cancel.cancel();
+                if let Screen::Confirm(_, reply) =
+                    std::mem::replace(&mut self.screen, Screen::Running)
+                {
+                    let _ = reply.send(false);
+                }
+                self.notice("运行已取消", true);
+            } else if matches!(self.screen, Screen::Running) {
                 self.cancel.cancel();
             } else {
                 self.quit = true;
@@ -676,4 +684,46 @@ fn draw_config(frame: &mut Frame, area: Rect, app: &App) {
         .highlight_style(Style::default().add_modifier(Modifier::REVERSED))
         .highlight_symbol("› ");
     frame.render_stateful_widget(list, area, &mut state);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn test_app() -> App {
+        let (tx, rx) = mpsc::channel();
+        App {
+            engine: None,
+            queue: Vec::new(),
+            selected: 0,
+            input: String::new(),
+            format: Format::SevenZ,
+            notice: None,
+            screen: Screen::Main,
+            logs: Vec::new(),
+            progress: None,
+            cancel: CancelToken::new(),
+            tx,
+            rx,
+            config_cursor: 0,
+            editing: None,
+            quit: false,
+        }
+    }
+
+    #[test]
+    fn ctrl_c_on_confirm_unblocks_worker_without_deleting() {
+        let mut app = test_app();
+        let (reply_tx, reply_rx) = mpsc::channel();
+        app.screen = Screen::Confirm("匹配 1 项，输入 Y 确认删除".into(), reply_tx);
+
+        app.on_key(KeyEvent::new(KeyCode::Char('c'), KeyModifiers::CONTROL));
+
+        assert!(app.cancel.is_cancelled());
+        assert_eq!(reply_rx.try_recv(), Ok(false));
+        assert!(matches!(app.screen, Screen::Running));
+        let notice = app.notice.as_ref().expect("cancelled notice");
+        assert!(notice.0.contains("取消"));
+        assert!(notice.1);
+    }
 }
