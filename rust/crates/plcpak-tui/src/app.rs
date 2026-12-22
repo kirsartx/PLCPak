@@ -351,6 +351,7 @@ impl App {
             format: self.format,
             preset: engine.config.preset,
             include_name_only: false,
+            selected_rels: None,
         };
         self.cancel = CancelToken::new();
         let cancel = self.cancel.clone();

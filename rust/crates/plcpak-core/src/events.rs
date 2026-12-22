@@ -1,6 +1,7 @@
 use std::time::Instant;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct Progress {
     pub percent: u8,
     pub bytes_per_sec: Option<f64>,

@@ -357,6 +357,7 @@ fn run_pipeline(args: &[String], paths: AppPaths, cancel: &CancelToken) -> i32 {
         format,
         preset,
         include_name_only: has_flag(args, &["-IncludeNameOnly", "--include-name-only"]),
+        selected_rels: None,
     };
     let interactive = !json && io::stdin().is_terminal();
     let mut confirm = |message: &str| -> bool {

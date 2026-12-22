@@ -4,6 +4,8 @@
 dist/
 winui/dist/
 rust/target/
+rust/app/node_modules/
+rust/app/src-tauri/gen/
 
 # Local git worktrees
 .worktrees/
@@ -20,6 +22,9 @@ rust/target/
 **/.plcpak-session.json
 **/scan-cache.json
 **/ui-prefs.json
+**/plcpak.db
+**/plcpak.db-shm
+**/plcpak.db-wal
 
 # Release binaries (use GitHub Releases instead)
 releases/**/*.zip

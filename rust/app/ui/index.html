@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PLCPak</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <aside>
+    <div class="brand">PLCPak</div>
+    <nav>
+      <button data-page="quick" class="active">快速处理</button>
+      <button data-page="jobs">任务</button>
+      <button data-page="publish">发布</button>
+      <button data-page="stats">统计</button>
+      <button data-page="settings">设置</button>
+    </nav>
+    <div class="side-foot" id="sideFoot">正在读取配置…</div>
+  </aside>
+  <main>
+    <section id="page-quick" class="page">
+      <header>
+        <h1>快速处理</h1>
+        <p>拖入游戏文件夹，先看要删什么，再压缩。</p>
+      </header>
+      <div id="drop" class="drop">把文件夹拖到这里，或<button id="pick">选择文件夹</button></div>
+      <div class="toolbar">
+        <label>格式
+          <select id="format">
+            <option value="7z">7z</option>
+            <option value="tar.zst">tar.zst</option>
+            <option value="both">两者</option>
+          </select>
+        </label>
+        <label>预设
+          <select id="preset">
+            <option value="fastest">极速</option>
+            <option value="balanced" selected>均衡</option>
+            <option value="smallest">最小体积</option>
+          </select>
+        </label>
+        <button id="start" class="primary" disabled>开始处理</button>
+        <button id="cancel" disabled>取消</button>
+      </div>
+      <div id="queue"></div>
+      <div class="progress-wrap">
+        <div id="bar" class="bar"><span></span></div>
+        <div id="progressText">尚未开始</div>
+      </div>
+      <pre id="log"></pre>
+    </section>
+
+    <section id="page-jobs" class="page hidden"><h1>任务</h1><p class="empty">任务工作台在下一阶段接入。现在请用快速处理。</p></section>
+    <section id="page-publish" class="page hidden"><h1>发布</h1><p class="empty">发布看板在下一阶段接入。</p></section>
+    <section id="page-stats" class="page hidden"><h1>统计</h1><p class="empty">统计页在下一阶段接入。</p></section>
+
+    <section id="page-settings" class="page hidden">
+      <header>
+        <h1>设置</h1>
+        <p>这些选项写回 compress-config.json。</p>
+      </header>
+      <form id="settingsForm" class="settings">
+        <label>分卷大小（MB）<input name="VolumeSizeMB" type="number" min="1" /></label>
+        <label>广告确认阈值<input name="AdConfirmThreshold" type="number" min="0" /></label>
+        <label>扫描超时（秒）<input name="AdScanTimeoutSec" type="number" min="1" /></label>
+        <label>压缩线程（0 为自动）<input name="CompressThreads" type="number" min="0" /></label>
+        <label>哈希上限（MB，0 为不限）<input name="HashMaxFileMB" type="number" min="0" /></label>
+        <label>默认预设
+          <select name="Preset">
+            <option value="Fastest">极速</option>
+            <option value="Balanced">均衡</option>
+            <option value="Smallest">最小体积</option>
+          </select>
+        </label>
+        <label class="check"><input name="UseRecycleBin" type="checkbox" /> 删除时放入回收站</label>
+        <label>主题
+          <select id="theme">
+            <option value="system">跟随系统</option>
+            <option value="light">浅色</option>
+            <option value="dark">深色</option>
+          </select>
+        </label>
+        <button type="submit" class="primary">保存设置</button>
+        <span id="settingsStatus"></span>
+      </form>
+    </section>
+    <div id="toast" class="toast hidden"></div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

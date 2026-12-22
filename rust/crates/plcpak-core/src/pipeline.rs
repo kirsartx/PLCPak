@@ -15,7 +15,7 @@ use crate::scan::{self, MatchKind, ScanItem, ScanReport};
 use crate::sevenzip;
 use crate::store::Store;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Options {
     pub preview: bool,
     pub clean: bool,
@@ -24,6 +24,8 @@ pub struct Options {
     pub format: Format,
     pub preset: Preset,
     pub include_name_only: bool,
+    /// `Some` 时只删除这些相对路径；`None` 时按 `include_name_only` 的原规则。
+    pub selected_rels: Option<Vec<String>>,
 }
 
 #[derive(Debug, Clone, Default, Serialize)]
@@ -184,7 +186,14 @@ impl Engine {
             }
 
             if let (true, false, Some(rep)) = (opts.clean, opts.preview, report.as_ref()) {
-                let selected = rep.selected(opts.include_name_only);
+                let selected: Vec<&ScanItem> = match &opts.selected_rels {
+                    Some(rels) => rep
+                        .items
+                        .iter()
+                        .filter(|item| rels.iter().any(|rel| rel == &item.rel))
+                        .collect(),
+                    None => rep.selected(opts.include_name_only),
+                };
                 let threshold = self.config.ad_confirm_threshold.max(0) as usize;
                 if !selected.is_empty() && selected.len() >= threshold && !opts.force {
                     let message = format!("匹配 {} 项，输入 Y 确认删除", selected.len());

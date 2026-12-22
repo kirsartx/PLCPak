@@ -20,6 +20,7 @@ fn opts() -> Options {
         format: Format::TarZst,
         preset: Preset::Fastest,
         include_name_only: false,
+        selected_rels: None,
     }
 }
 
@@ -158,6 +159,30 @@ fn tar_zst_compress_works_without_7z() {
         Some(out.to_string_lossy().as_ref())
     );
     assert!(out.is_file());
+}
+
+#[test]
+fn selected_rels_delete_only_checked_items() {
+    let fx = Fixture::new();
+    write(&fx.game.join("广告.txt"), AD_TXT);
+    write(&fx.game.join("留下.txt"), AD_TXT);
+    let mut e = engine(&fx);
+    let o = Options {
+        force: true,
+        selected_rels: Some(vec!["广告.txt".into()]),
+        ..opts()
+    };
+    let (code, results) = e.run(
+        std::slice::from_ref(&fx.game),
+        &o,
+        &mut never,
+        &RecordingSink::new(),
+        &CancelToken::new(),
+    );
+    assert_eq!(code, 0);
+    assert_eq!(results[0].removed, 1);
+    assert!(!fx.game.join("广告.txt").exists());
+    assert!(fx.game.join("留下.txt").exists());
 }
 
 #[test]
