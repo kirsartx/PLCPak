@@ -4,6 +4,9 @@
 dist/
 winui/dist/
 
+# Local git worktrees
+.worktrees/
+
 # IDE
 .vs/
 *.user
