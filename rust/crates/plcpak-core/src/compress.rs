@@ -1,5 +1,6 @@
 use std::ffi::OsString;
 use std::fs;
+use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -271,6 +272,207 @@ pub fn compress_7z(
     Ok(CompressOutcome { ok, files })
 }
 
+fn legacy_zstd(memory_gb: f64, size_gb: f64) -> (i32, u32) {
+    if memory_gb >= 64.0 {
+        if size_gb > 20.0 {
+            (5, 2)
+        } else if size_gb > 10.0 {
+            (7, 3)
+        } else if size_gb > 4.0 {
+            (11, 6)
+        } else {
+            (11, 8)
+        }
+    } else if memory_gb >= 32.0 {
+        if size_gb > 20.0 {
+            (4, 2)
+        } else if size_gb > 10.0 {
+            (6, 3)
+        } else if size_gb > 4.0 {
+            (10, 6)
+        } else {
+            (10, 8)
+        }
+    } else if memory_gb >= 16.0 {
+        if size_gb > 20.0 {
+            (3, 1)
+        } else if size_gb > 10.0 {
+            (5, 2)
+        } else if size_gb > 4.0 {
+            (8, 4)
+        } else if size_gb > 2.0 {
+            (9, 6)
+        } else {
+            (9, 8)
+        }
+    } else if size_gb > 20.0 {
+        (1, 1)
+    } else if size_gb > 10.0 {
+        (3, 1)
+    } else if size_gb > 4.0 {
+        (5, 2)
+    } else if size_gb > 2.0 {
+        (6, 2)
+    } else {
+        (7, 4)
+    }
+}
+
+pub fn zstd_plan(
+    preset: Preset,
+    folder_size: u64,
+    total_memory_gb: f64,
+    config: &CompressConfig,
+    cores: u32,
+) -> (i32, u32) {
+    let (level, threads) = match preset {
+        Preset::Fastest => (3, cores),
+        Preset::Balanced => (9, cores),
+        Preset::Smallest => legacy_zstd(total_memory_gb, folder_size as f64 / GB),
+    };
+    let threads = if config.compress_threads > 0 {
+        config.compress_threads as u32
+    } else {
+        threads.max(1)
+    };
+    (level, threads)
+}
+
+struct CountingWriter<'a, W: Write> {
+    inner: W,
+    written: u64,
+    total: u64,
+    next_report: u64,
+    meter: ProgressMeter,
+    sink: &'a dyn Sink,
+    cancel: &'a CancelToken,
+}
+
+impl<W: Write> Write for CountingWriter<'_, W> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        if self.cancel.is_cancelled() {
+            return Err(io::Error::other("已取消"));
+        }
+        let n = self.inner.write(buf)?;
+        self.written += n as u64;
+        if self.written >= self.next_report {
+            self.next_report = self.written + 8 * 1024 * 1024;
+            let percent = (self.written.saturating_mul(100) / self.total.max(1)).min(99) as u8;
+            if let Some(progress) = self.meter.update(percent) {
+                self.sink.progress(progress);
+            }
+        }
+        Ok(n)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn write_tar_zst(
+    source: &Path,
+    dest: &Path,
+    level: i32,
+    threads: u32,
+    total: u64,
+    sink: &dyn Sink,
+    cancel: &CancelToken,
+) -> io::Result<()> {
+    let name = source
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "源路径没有文件夹名"))?;
+    let file = fs::File::create(dest)?;
+    let mut encoder =
+        zstd::stream::write::Encoder::new(BufWriter::with_capacity(8 << 20, file), level)?;
+    if threads > 1 {
+        encoder.multithread(threads)?;
+    }
+    encoder.include_checksum(true)?;
+    let counting = CountingWriter {
+        inner: encoder,
+        written: 0,
+        total,
+        next_report: 0,
+        meter: ProgressMeter::new(total),
+        sink,
+        cancel,
+    };
+    let mut builder = tar::Builder::new(counting);
+    builder.follow_symlinks(false);
+    builder.append_dir_all(name, source)?;
+    let counting = builder.into_inner()?;
+    let mut buffered = counting.inner.finish()?;
+    buffered.flush()?;
+    let file = buffered.into_inner().map_err(|e| e.into_error())?;
+    file.sync_all()?;
+    if let Some(progress) = ProgressMeter::new(total).update(100) {
+        sink.progress(progress);
+    }
+    Ok(())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn compress_tar_zst(
+    source: &Path,
+    output: &Path,
+    folder_size: u64,
+    config: &CompressConfig,
+    preset: Preset,
+    total_memory_gb: f64,
+    sink: &dyn Sink,
+    cancel: &CancelToken,
+) -> Result<CompressOutcome, Cancelled> {
+    sink.log("");
+    sink.log("开始使用 tar.zst 压缩...");
+    sink.log(&format!("源文件夹: {}", source.display()));
+    sink.log(&format!("输出文件: {}", output.display()));
+    let (level, threads) = zstd_plan(
+        preset,
+        folder_size,
+        total_memory_gb,
+        config,
+        available_cores(),
+    );
+    sink.log(&format!(
+        "预设: {}，级别={level} 线程={threads}",
+        preset.label()
+    ));
+    warn_disk_space(output, folder_size, sink);
+
+    let partial = output.with_file_name(format!("{}.partial", file_name(output)));
+    let started = Instant::now();
+    match write_tar_zst(source, &partial, level, threads, folder_size, sink, cancel) {
+        Ok(()) => {
+            let _ = fs::remove_file(output);
+            if let Err(e) = fs::rename(&partial, output) {
+                let _ = fs::remove_file(&partial);
+                sink.log(&format!("[X] 无法写入输出文件: {e}"));
+                return Ok(CompressOutcome::default());
+            }
+            let len = fs::metadata(output).map(|m| m.len()).unwrap_or(0);
+            sink.log(&format!(
+                "压缩耗时: {}",
+                format_hms(started.elapsed().as_secs())
+            ));
+            sink.log("[OK] tar.zst 压缩完成!");
+            sink.log(&format!("  - {} ({})", file_name(output), format_size(len)));
+            Ok(CompressOutcome {
+                ok: true,
+                files: vec![output.to_path_buf()],
+            })
+        }
+        Err(e) => {
+            let _ = fs::remove_file(&partial);
+            if cancel.is_cancelled() {
+                return Err(Cancelled);
+            }
+            sink.log(&format!("[X] tar.zst 压缩出错: {e}"));
+            Ok(CompressOutcome::default())
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -353,5 +555,36 @@ mod tests {
         assert_eq!(Format::parse("tar.zst"), Some(Format::TarZst));
         assert_eq!(Format::parse("both"), Some(Format::Both));
         assert_eq!(Format::parse("zip"), None);
+    }
+
+    #[test]
+    fn zstd_plan_fast_presets_and_legacy_table() {
+        let c = CompressConfig::default();
+        assert_eq!(zstd_plan(Preset::Fastest, 1024 * MB, 32.0, &c, 16), (3, 16));
+        assert_eq!(
+            zstd_plan(Preset::Balanced, 1024 * MB, 32.0, &c, 16),
+            (9, 16)
+        );
+        assert_eq!(
+            zstd_plan(Preset::Smallest, 1024 * MB, 64.0, &c, 16),
+            (11, 8)
+        );
+        assert_eq!(
+            zstd_plan(Preset::Smallest, 5 * 1024 * MB, 32.0, &c, 16),
+            (10, 6)
+        );
+        assert_eq!(
+            zstd_plan(Preset::Smallest, 3 * 1024 * MB, 16.0, &c, 16),
+            (9, 6)
+        );
+        assert_eq!(
+            zstd_plan(Preset::Smallest, 25 * 1024 * MB, 8.0, &c, 16),
+            (1, 1)
+        );
+        let pinned = CompressConfig {
+            compress_threads: 3,
+            ..CompressConfig::default()
+        };
+        assert_eq!(zstd_plan(Preset::Fastest, MB, 32.0, &pinned, 16), (3, 3));
     }
 }

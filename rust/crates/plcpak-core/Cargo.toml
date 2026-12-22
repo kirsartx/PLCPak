@@ -22,3 +22,5 @@ chrono.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 criterion.workspace = true
+zstd.workspace = true
+tar.workspace = true

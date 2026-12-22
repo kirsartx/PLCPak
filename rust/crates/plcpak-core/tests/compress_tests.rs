@@ -1,8 +1,14 @@
 mod common;
 
+use std::io::Read;
+use std::thread;
+use std::time::Duration;
+
 use common::*;
 use plcpak_core::cancel::CancelToken;
+use plcpak_core::cancel::Cancelled;
 use plcpak_core::compress::compress_7z;
+use plcpak_core::compress::compress_tar_zst;
 use plcpak_core::config::{CompressConfig, Preset};
 
 #[test]
@@ -103,4 +109,82 @@ fn real_split_keeps_numbered_volumes() {
     assert!(outcome.ok);
     assert!(outcome.files.len() >= 3);
     assert!(dir.path().join("rand.7z.001").is_file());
+}
+
+#[test]
+fn tar_zst_round_trips_with_folder_root() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("游戏 B");
+    let payload = random_bytes(300_000, 5);
+    write(&src.join("sub").join("data.bin"), &payload);
+    write(&src.join("说明.txt"), "你好".as_bytes());
+    let out = dir.path().join("游戏 B.tar.zst");
+    let config = CompressConfig::default();
+    let size = plcpak_core::fsutil::dir_size(&src);
+    let outcome = compress_tar_zst(
+        &src,
+        &out,
+        size,
+        &config,
+        Preset::Fastest,
+        16.0,
+        &RecordingSink::new(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(outcome.ok);
+    assert!(!dir.path().join("游戏 B.tar.zst.partial").exists());
+
+    let decoder = zstd::stream::read::Decoder::new(std::fs::File::open(&out).unwrap()).unwrap();
+    let mut archive = tar::Archive::new(decoder);
+    let mut found = std::collections::HashMap::new();
+    for entry in archive.entries().unwrap() {
+        let mut entry = entry.unwrap();
+        let path = entry.path().unwrap().to_string_lossy().replace('\\', "/");
+        let mut bytes = Vec::new();
+        entry.read_to_end(&mut bytes).unwrap();
+        found.insert(path, bytes);
+    }
+    assert_eq!(found.get("游戏 B/sub/data.bin"), Some(&payload));
+    assert_eq!(
+        found.get("游戏 B/说明.txt").map(|b| b.as_slice()),
+        Some("你好".as_bytes())
+    );
+}
+
+#[test]
+fn tar_zst_cancel_removes_partial_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("big");
+    for i in 0..8 {
+        write(
+            &src.join(format!("f{i}.bin")),
+            &random_bytes(32 * 1024 * 1024, 10 + i),
+        );
+    }
+    let out = dir.path().join("big.tar.zst");
+    let cancel = CancelToken::new();
+    let trigger = cancel.clone();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(200));
+        trigger.cancel();
+    });
+    let size = plcpak_core::fsutil::dir_size(&src);
+    let config = CompressConfig {
+        compress_threads: 1,
+        ..CompressConfig::default()
+    };
+    let result = compress_tar_zst(
+        &src,
+        &out,
+        size,
+        &config,
+        Preset::Smallest,
+        64.0,
+        &RecordingSink::new(),
+        &cancel,
+    );
+    assert_eq!(result.unwrap_err(), Cancelled);
+    assert!(!out.exists());
+    assert!(!dir.path().join("big.tar.zst.partial").exists());
 }
