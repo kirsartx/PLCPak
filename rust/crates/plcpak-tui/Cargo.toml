@@ -1,0 +1,14 @@
+[package]
+name = "plcpak-tui"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "plcpak-tui"
+path = "src/main.rs"
+
+[dependencies]
+plcpak-core = { path = "../plcpak-core" }
+plcpak-cli = { path = "../plcpak-cli" }
+ratatui.workspace = true
+ctrlc.workspace = true
