@@ -3,6 +3,7 @@
 **/obj/
 dist/
 winui/dist/
+rust/target/
 
 # Local git worktrees
 .worktrees/

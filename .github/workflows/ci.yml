@@ -29,3 +29,31 @@ jobs:
           dotnet build src/PLCPak.Core.Tests/PLCPak.Core.Tests.csproj -c Release
           dotnet test src/PLCPak.Core.Tests/PLCPak.Core.Tests.csproj -c Release --no-build
           dotnet build src/PLCPak.WinUI/PLCPak.WinUI.csproj -c Release -p:Platform=x64
+
+  rust:
+    runs-on: windows-latest
+    defaults:
+      run:
+        working-directory: rust
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: rust
+
+      - name: Format
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+
+      - name: Test
+        run: cargo test --workspace
+
+      - name: Build benches
+        run: cargo bench --workspace --no-run
