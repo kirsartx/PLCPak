@@ -4,5 +4,6 @@ pub mod events;
 pub mod fsutil;
 pub mod paths;
 pub mod samples;
+pub mod scan;
 pub mod store;
 pub mod version;
