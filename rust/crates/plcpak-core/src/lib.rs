@@ -6,5 +6,6 @@ pub mod fsutil;
 pub mod paths;
 pub mod samples;
 pub mod scan;
+pub mod sevenzip;
 pub mod store;
 pub mod version;

@@ -67,3 +67,38 @@ impl Fixture {
         plcpak_core::config::load(&self.data.join("compress-config.json"))
     }
 }
+
+/// 仓库自带的 7-Zip ZS（dev/7-Zip-Zstandard/7z.exe），找不到时返回 None。
+pub fn repo_seven_zip() -> Option<PathBuf> {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("..")
+        .join("..")
+        .join("..")
+        .join("dev")
+        .join("7-Zip-Zstandard")
+        .join("7z.exe");
+    path.is_file().then_some(path)
+}
+
+pub struct RecordingSink {
+    pub logs: std::sync::Mutex<Vec<String>>,
+    pub percents: std::sync::Mutex<Vec<u8>>,
+}
+
+impl RecordingSink {
+    pub fn new() -> Self {
+        Self {
+            logs: Default::default(),
+            percents: Default::default(),
+        }
+    }
+}
+
+impl plcpak_core::events::Sink for RecordingSink {
+    fn log(&self, line: &str) {
+        self.logs.lock().unwrap().push(line.to_string());
+    }
+    fn progress(&self, progress: plcpak_core::events::Progress) {
+        self.percents.lock().unwrap().push(progress.percent);
+    }
+}
