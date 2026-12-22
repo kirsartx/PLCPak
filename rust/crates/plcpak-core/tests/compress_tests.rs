@@ -213,3 +213,49 @@ fn tar_zst_cancel_before_start_does_not_publish() {
     assert!(!out.exists());
     assert!(!dir.path().join("tiny.tar.zst.partial").exists());
 }
+
+#[test]
+fn tar_zst_overwrites_existing_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("replace");
+    write(&src.join("a.txt"), b"hello");
+    let out = dir.path().join("replace.tar.zst");
+    let config = CompressConfig::default();
+    let size = plcpak_core::fsutil::dir_size(&src);
+    let first = compress_tar_zst(
+        &src,
+        &out,
+        size,
+        &config,
+        Preset::Fastest,
+        16.0,
+        &RecordingSink::new(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(first.ok);
+    assert!(out.is_file());
+
+    let second = compress_tar_zst(
+        &src,
+        &out,
+        size,
+        &config,
+        Preset::Fastest,
+        16.0,
+        &RecordingSink::new(),
+        &CancelToken::new(),
+    )
+    .unwrap();
+    assert!(second.ok);
+    assert!(out.is_file());
+    assert!(!dir.path().join("replace.tar.zst.partial").exists());
+    assert!(!dir.path().join("replace.tar.zst.bak").exists());
+
+    let mut magic = [0u8; 4];
+    std::fs::File::open(&out)
+        .unwrap()
+        .read_exact(&mut magic)
+        .unwrap();
+    assert_eq!(magic, [0x28, 0xB5, 0x2F, 0xFD]);
+}

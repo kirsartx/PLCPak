@@ -416,15 +416,19 @@ fn write_tar_zst(
 }
 
 fn replace_output(partial: &Path, output: &Path) -> io::Result<()> {
+    if !output.exists() {
+        return fs::rename(partial, output);
+    }
+    let backup = output.with_file_name(format!("{}.bak", file_name(output)));
+    fs::rename(output, &backup)?;
     match fs::rename(partial, output) {
-        Ok(()) => Ok(()),
+        Ok(()) => {
+            let _ = fs::remove_file(&backup);
+            Ok(())
+        }
         Err(err) => {
-            if cfg!(windows) && output.exists() {
-                fs::remove_file(output)?;
-                fs::rename(partial, output)
-            } else {
-                Err(err)
-            }
+            let _ = fs::rename(&backup, output);
+            Err(err)
         }
     }
 }
