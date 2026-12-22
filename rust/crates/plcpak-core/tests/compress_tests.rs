@@ -188,3 +188,28 @@ fn tar_zst_cancel_removes_partial_output() {
     assert!(!out.exists());
     assert!(!dir.path().join("big.tar.zst.partial").exists());
 }
+
+#[test]
+fn tar_zst_cancel_before_start_does_not_publish() {
+    let dir = tempfile::tempdir().unwrap();
+    let src = dir.path().join("tiny");
+    write(&src.join("a.txt"), b"hello");
+    let out = dir.path().join("tiny.tar.zst");
+    let cancel = CancelToken::new();
+    cancel.cancel();
+    let size = plcpak_core::fsutil::dir_size(&src);
+    let config = CompressConfig::default();
+    let result = compress_tar_zst(
+        &src,
+        &out,
+        size,
+        &config,
+        Preset::Fastest,
+        16.0,
+        &RecordingSink::new(),
+        &cancel,
+    );
+    assert_eq!(result.unwrap_err(), Cancelled);
+    assert!(!out.exists());
+    assert!(!dir.path().join("tiny.tar.zst.partial").exists());
+}

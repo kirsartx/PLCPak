@@ -401,6 +401,9 @@ fn write_tar_zst(
     let mut builder = tar::Builder::new(counting);
     builder.follow_symlinks(false);
     builder.append_dir_all(name, source)?;
+    if cancel.is_cancelled() {
+        return Err(io::Error::other("已取消"));
+    }
     let counting = builder.into_inner()?;
     let mut buffered = counting.inner.finish()?;
     buffered.flush()?;
@@ -410,6 +413,20 @@ fn write_tar_zst(
         sink.progress(progress);
     }
     Ok(())
+}
+
+fn replace_output(partial: &Path, output: &Path) -> io::Result<()> {
+    match fs::rename(partial, output) {
+        Ok(()) => Ok(()),
+        Err(err) => {
+            if cfg!(windows) && output.exists() {
+                fs::remove_file(output)?;
+                fs::rename(partial, output)
+            } else {
+                Err(err)
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -444,9 +461,11 @@ pub fn compress_tar_zst(
     let started = Instant::now();
     match write_tar_zst(source, &partial, level, threads, folder_size, sink, cancel) {
         Ok(()) => {
-            let _ = fs::remove_file(output);
-            if let Err(e) = fs::rename(&partial, output) {
+            if cancel.is_cancelled() {
                 let _ = fs::remove_file(&partial);
+                return Err(Cancelled);
+            }
+            if let Err(e) = replace_output(&partial, output) {
                 sink.log(&format!("[X] 无法写入输出文件: {e}"));
                 return Ok(CompressOutcome::default());
             }
