@@ -125,6 +125,66 @@ fn set_then_show_config() {
 }
 
 #[test]
+fn add_sample_then_preview_finds_new_ad() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = data_dir(dir.path());
+    let game = dir.path().join("game");
+    fs::create_dir_all(&game).unwrap();
+    fs::write(game.join("新广告.url"), b"http://cli-ad.example").unwrap();
+    cli(&data)
+        .args(["-Preview", "-Json", "-Path"])
+        .arg(&game)
+        .assert()
+        .success()
+        .stdout(contains("\"matched\": 0"));
+    let added = cli(&data)
+        .args(["-AddSample", "-Json"])
+        .arg(game.join("新广告.url"))
+        .output()
+        .unwrap();
+    assert!(added.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&added.stdout).unwrap();
+    assert_eq!(report["import"]["added"], 1);
+    assert!(data.join("AD-Samples").join("新广告.url").is_file());
+    assert!(game.join("新广告.url").exists());
+    let preview = cli(&data)
+        .args(["-Preview", "-Json", "-Path"])
+        .arg(&game)
+        .output()
+        .unwrap();
+    assert!(preview.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&preview.stdout).unwrap();
+    assert_eq!(report["paths"][0]["matched"], 1);
+    assert_eq!(report["paths"][0]["matchedFiles"][0], "新广告.url");
+}
+
+#[test]
+fn add_sample_without_path_is_error() {
+    let dir = tempfile::tempdir().unwrap();
+    cli(&data_dir(dir.path()))
+        .arg("-AddSample")
+        .assert()
+        .code(1)
+        .stderr(contains("-AddSample 需要至少一个文件或文件夹路径"));
+}
+
+#[test]
+fn list_and_sync_samples() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = data_dir(dir.path());
+    fs::write(data.join("AD-Samples").join("手拷.txt"), b"MANUAL").unwrap();
+    cli(&data)
+        .arg("-SyncManifest")
+        .assert()
+        .success()
+        .stdout(contains("已同步样本清单"));
+    let output = cli(&data).args(["-ListSamples", "-Json"]).output().unwrap();
+    assert!(output.status.success());
+    let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert!(report["samples"]["files"].as_u64().unwrap() >= 2);
+}
+
+#[test]
 fn missing_path_exit_1() {
     let dir = tempfile::tempdir().unwrap();
     // 用 tar.zst，避免结果取决于本机是否装了系统版 7-Zip。

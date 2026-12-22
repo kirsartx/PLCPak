@@ -38,6 +38,19 @@ pub fn run(args: &[String], cancel: &CancelToken) -> i32 {
     ) {
         return run_config(args, paths);
     }
+    if has_flag(
+        args,
+        &[
+            "-AddSample",
+            "--add-sample",
+            "-SyncManifest",
+            "--sync-manifest",
+            "-ListSamples",
+            "--list-samples",
+        ],
+    ) {
+        return run_samples(args, paths);
+    }
     run_pipeline(args, paths, cancel)
 }
 
@@ -266,6 +279,89 @@ fn run_config(args: &[String], paths: AppPaths) -> i32 {
     0
 }
 
+fn run_samples(args: &[String], paths: AppPaths) -> i32 {
+    let json = has_flag(args, &["-Json", "--json"]);
+    let adding = has_flag(args, &["-AddSample", "--add-sample"]);
+    let syncing = has_flag(args, &["-SyncManifest", "--sync-manifest"]);
+    let listing = has_flag(args, &["-ListSamples", "--list-samples"]);
+    let mut engine = Engine::open(paths);
+    let mut stats = None;
+    if adding {
+        let inputs = match collect_paths(args) {
+            Ok(inputs) => inputs,
+            Err(error) => {
+                report_error(json, &[error]);
+                return 1;
+            }
+        };
+        if inputs.is_empty() {
+            report_error(
+                json,
+                &["错误: -AddSample 需要至少一个文件或文件夹路径".into()],
+            );
+            return 1;
+        }
+        let paths: Vec<std::path::PathBuf> = inputs.iter().map(std::path::PathBuf::from).collect();
+        match engine.import_samples(&paths) {
+            Ok(result) => stats = Some(result),
+            Err(e) => {
+                report_error(json, &[format!("错误: 无法加入样本库 - {e}")]);
+                return 1;
+            }
+        }
+    } else if syncing {
+        match engine.sync_manifest() {
+            Ok(result) => stats = Some(result),
+            Err(e) => {
+                report_error(json, &[format!("错误: 无法同步样本清单 - {e}")]);
+                return 1;
+            }
+        }
+    }
+    let counts = engine.sample_counts();
+    if json {
+        let report = serde_json::json!({
+            "version": VERSION,
+            "exitCode": 0,
+            "samples": counts,
+            "import": stats,
+        });
+        println!(
+            "{}",
+            serde_json::to_string_pretty(&report).unwrap_or_default()
+        );
+    } else {
+        println!("{}", cli_display_name());
+        if let Some(stats) = &stats {
+            if adding {
+                println!(
+                    "已加入样本库：复制 {}，新增 {}，更新 {}，跳过 {}",
+                    stats.copied, stats.added, stats.updated, stats.skipped
+                );
+            } else if syncing {
+                println!(
+                    "已同步样本清单：新增 {}，更新 {}，跳过 {}",
+                    stats.added, stats.updated, stats.skipped
+                );
+            }
+            for error in &stats.errors {
+                eprintln!("[警告] {error}");
+            }
+        } else if listing {
+            println!("样本库: {}", counts.root);
+        }
+        println!("样本文件 {}，广告文件夹 {}", counts.files, counts.folders);
+    }
+    if stats
+        .as_ref()
+        .is_some_and(|s| !s.errors.is_empty() && s.added == 0 && s.updated == 0)
+    {
+        1
+    } else {
+        0
+    }
+}
+
 fn run_pipeline(args: &[String], paths: AppPaths, cancel: &CancelToken) -> i32 {
     let json = has_flag(args, &["-Json", "--json"]);
     let inputs = match collect_paths(args) {
@@ -416,6 +512,9 @@ fn print_help() {
   -IncludeNameOnly             连同「仅名字匹配」项一起删除（默认保留）
   -Force                       跳过删除确认
   -Path <路径...>              与直接写路径相同
+  -AddSample <路径...>         把文件或文件夹复制进 AD-Samples 并更新清单
+  -SyncManifest                按 AD-Samples 现有文件重写 ad-manifest.json
+  -ListSamples                 查看样本库路径和数量
   -ShowConfig                  查看 compress-config.json
   -SetConfig -VolumeSizeMB 1900 -Preset fastest
   -Json                        以 JSON 输出（version 为 {version}）

@@ -9,7 +9,7 @@ use plcpak_core::compress::Format;
 use plcpak_core::events::{Progress, Sink};
 use plcpak_core::paths::AppPaths;
 use plcpak_core::pipeline::{Engine, Options, PathResult, item_label};
-use plcpak_core::scan::{MatchKind, ScanReport};
+use plcpak_core::scan::{MatchKind, ScanItem, ScanReport};
 use plcpak_core::version::tui_display_name;
 use ratatui::crossterm::event::{
     self, DisableBracketedPaste, EnableBracketedPaste, Event, KeyCode, KeyEvent, KeyEventKind,
@@ -52,6 +52,11 @@ enum Screen {
     Config,
 }
 
+struct PreviewState {
+    path: PathBuf,
+    items: Vec<ScanItem>,
+}
+
 const CONFIG_FIELDS: [&str; 7] = [
     "分卷大小（MB）",
     "广告确认阈值",
@@ -77,6 +82,7 @@ struct App {
     rx: Receiver<Msg>,
     config_cursor: usize,
     editing: Option<String>,
+    preview: Option<PreviewState>,
     quit: bool,
 }
 
@@ -98,6 +104,7 @@ pub fn run() -> i32 {
         rx,
         config_cursor: 0,
         editing: None,
+        preview: None,
         quit: false,
     };
     let mut terminal = ratatui::init();
@@ -209,7 +216,11 @@ impl App {
                             })
                             .collect();
                         if lines.is_empty() {
-                            lines.push("没有找到广告。".into());
+                            lines.push(
+                                "没有找到广告。可把漏检文件用命令行 -AddSample 加入样本库。".into(),
+                            );
+                        } else {
+                            lines.push("A 把「仅名字匹配」加入样本库，然后重新扫描。".into());
                         }
                         if report.incomplete {
                             lines.push("[警告] 扫描超时，结果不完整".into());
@@ -221,6 +232,10 @@ impl App {
                             report.count(MatchKind::Hash),
                             report.count(MatchKind::NameOnly)
                         );
+                        self.preview = Some(PreviewState {
+                            path,
+                            items: report.items,
+                        });
                         self.screen = Screen::Preview(title, lines);
                     }
                     Err(Cancelled) => {
@@ -270,8 +285,13 @@ impl App {
                 let _ = reply.send(answer);
             }
         } else if matches!(self.screen, Screen::Preview(..)) {
-            if matches!(key.code, KeyCode::Esc | KeyCode::Enter) {
-                self.screen = Screen::Main;
+            match key.code {
+                KeyCode::Esc | KeyCode::Enter => {
+                    self.preview = None;
+                    self.screen = Screen::Main;
+                }
+                KeyCode::Char('a') | KeyCode::Char('A') => self.add_preview_samples(),
+                _ => {}
             }
         } else {
             self.on_config_key(key);
@@ -377,8 +397,42 @@ impl App {
         });
     }
 
+    fn add_preview_samples(&mut self) {
+        let Some(preview) = self.preview.as_ref() else {
+            return;
+        };
+        let paths: Vec<PathBuf> = preview
+            .items
+            .iter()
+            .filter(|item| item.kind == MatchKind::NameOnly)
+            .map(|item| item.path.clone())
+            .collect();
+        if paths.is_empty() {
+            self.notice("没有可加入样本库的「仅名字匹配」项", true);
+            return;
+        }
+        let Some(engine) = self.engine.as_mut() else {
+            return;
+        };
+        match engine.import_samples(&paths) {
+            Ok(stats) => {
+                self.notice(
+                    format!("已加入样本库：新增 {}，跳过 {}", stats.added, stats.skipped),
+                    false,
+                );
+                self.start_preview();
+            }
+            Err(e) => self.notice(format!("加入样本库失败: {e}"), true),
+        }
+    }
+
     fn start_preview(&mut self) {
-        let Some(path) = self.queue.get(self.selected).cloned() else {
+        let Some(path) = self
+            .preview
+            .as_ref()
+            .map(|preview| preview.path.clone())
+            .or_else(|| self.queue.get(self.selected).cloned())
+        else {
             self.notice("队列为空", true);
             return;
         };
@@ -708,6 +762,7 @@ mod tests {
             rx,
             config_cursor: 0,
             editing: None,
+            preview: None,
             quit: false,
         }
     }
@@ -726,5 +781,20 @@ mod tests {
         let notice = app.notice.as_ref().expect("cancelled notice");
         assert!(notice.0.contains("取消"));
         assert!(notice.1);
+    }
+
+    #[test]
+    fn preview_a_without_name_only_items_does_not_import() {
+        let mut app = test_app();
+        app.preview = Some(PreviewState {
+            path: PathBuf::from("game"),
+            items: Vec::new(),
+        });
+        app.screen = Screen::Preview("预览".into(), vec!["没有找到广告。".into()]);
+        app.on_key(KeyEvent::new(KeyCode::Char('a'), KeyModifiers::NONE));
+        let notice = app.notice.as_ref().expect("notice");
+        assert!(notice.0.contains("仅名字匹配"));
+        assert!(notice.1);
+        assert!(matches!(app.screen, Screen::Preview(..)));
     }
 }

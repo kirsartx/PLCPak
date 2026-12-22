@@ -10,7 +10,7 @@ use crate::config::{self, CompressConfig, Preset};
 use crate::events::Sink;
 use crate::fsutil;
 use crate::paths::AppPaths;
-use crate::samples::AdSamples;
+use crate::samples::{self, AdSamples, ImportStats, SampleCounts};
 use crate::scan::{self, MatchKind, ScanItem, ScanReport};
 use crate::sevenzip;
 use crate::store::Store;
@@ -94,6 +94,30 @@ impl Engine {
             self.store.as_mut(),
             cancel,
         )
+    }
+
+    pub fn reload_samples(&mut self) {
+        self.samples = AdSamples::load(&self.paths.ad_samples_dir(), self.store.as_mut());
+    }
+
+    pub fn sample_counts(&self) -> SampleCounts {
+        samples::sample_counts(&self.paths.ad_samples_dir())
+    }
+
+    pub fn import_samples(&mut self, paths: &[PathBuf]) -> io::Result<ImportStats> {
+        let root = self.paths.ad_samples_dir();
+        samples::ensure_root(&root)?;
+        let stats = samples::import_paths(&root, paths)?;
+        self.reload_samples();
+        Ok(stats)
+    }
+
+    pub fn sync_manifest(&mut self) -> io::Result<ImportStats> {
+        let root = self.paths.ad_samples_dir();
+        samples::ensure_root(&root)?;
+        let stats = samples::sync_from_folder(&root)?;
+        self.reload_samples();
+        Ok(stats)
     }
 
     pub fn run(
