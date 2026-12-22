@@ -4,6 +4,7 @@ const queue = [];
 const logEl = document.getElementById("log");
 const startBtn = document.getElementById("start");
 const cancelBtn = document.getElementById("cancel");
+let droppingSamples = false;
 
 function toast(text) {
   const el = document.getElementById("toast");
@@ -27,6 +28,11 @@ function applyTheme(theme) {
   localStorage.setItem("plcpak-theme", theme);
 }
 
+function joinPath(root, rel) {
+  const sep = root.includes("\\") ? "\\" : "/";
+  return root.replace(/[\\/]$/, "") + sep + rel.replace(/[\\/]/g, sep);
+}
+
 function renderQueue() {
   const root = document.getElementById("queue");
   root.innerHTML = "";
@@ -37,14 +43,30 @@ function renderQueue() {
     const named = entry.items.filter((item) => item.kind === "nameOnly").length;
     card.innerHTML = `<h2>${entry.path}</h2><div class="meta">扫描 ${entry.scanned} 个文件，哈希匹配 ${hash}，仅名字 ${named}${entry.incomplete ? "，扫描未完成" : ""}</div>`;
     entry.items.forEach((item) => {
-      const row = document.createElement("label");
+      const row = document.createElement("div");
       row.className = "item";
       const checked = item.kind === "hash" ? "checked" : "";
       const tag = item.kind === "hash" ? "哈希匹配" : "仅名字匹配";
       const cls = item.kind === "hash" ? "hash" : "name";
-      row.innerHTML = `<input type="checkbox" data-index="${index}" data-rel="${item.rel}" ${checked}/> <span class="tag ${cls}">${tag}</span> <span>${item.isDir ? "[文件夹] " : ""}${item.rel}</span>`;
+      row.innerHTML = `<label class="grow"><input type="checkbox" data-index="${index}" data-rel="${item.rel}" ${checked}/> <span class="tag ${cls}">${tag}</span> <span>${item.isDir ? "[文件夹] " : ""}${item.rel}</span></label>`;
+      const add = document.createElement("button");
+      add.type = "button";
+      add.textContent = "加入样本库";
+      add.onclick = () => addSamples([joinPath(entry.path, item.rel)]);
+      row.appendChild(add);
       card.appendChild(row);
     });
+    if (named) {
+      const addNamed = document.createElement("button");
+      addNamed.textContent = "把仅名字匹配全部加入样本库";
+      addNamed.onclick = () => {
+        const paths = entry.items
+          .filter((item) => item.kind === "nameOnly")
+          .map((item) => joinPath(entry.path, item.rel));
+        addSamples(paths);
+      };
+      card.appendChild(addNamed);
+    }
     const remove = document.createElement("button");
     remove.textContent = "移除";
     remove.onclick = () => {
@@ -66,6 +88,47 @@ async function addPath(path) {
   } catch (err) {
     toast(String(err));
   }
+}
+
+async function refreshSampleCount() {
+  const info = await invoke("sample_info");
+  document.getElementById("sampleCount").textContent =
+    `${info.files} 个文件，${info.folders} 个文件夹`;
+}
+
+async function rescanQueue() {
+  for (let i = 0; i < queue.length; i += 1) {
+    queue[i] = await invoke("scan_path", { path: queue[i].path });
+  }
+  renderQueue();
+}
+
+async function addSamples(paths) {
+  if (!paths.length) return;
+  let hasDir = false;
+  for (const path of paths) {
+    if (await invoke("path_is_dir", { path })) hasDir = true;
+  }
+  if (hasDir && !confirm("把文件夹加入样本库？会复制其中的文件，原游戏目录不会删除。")) return;
+  try {
+    const stats = await invoke("add_samples", { paths });
+    const extra = stats.errors && stats.errors.length ? `，${stats.errors.length} 个失败` : "";
+    toast(`已加入样本库：新增 ${stats.added}，跳过 ${stats.skipped}${extra}`);
+    await refreshSampleCount();
+    await rescanQueue();
+  } catch (err) {
+    toast(String(err));
+  }
+}
+
+function dropHitsSamples(event) {
+  const sampleDrop = document.getElementById("sampleDrop");
+  const pos = event.payload && event.payload.position;
+  if (!pos) return droppingSamples;
+  const x = pos.x / window.devicePixelRatio;
+  const y = pos.y / window.devicePixelRatio;
+  const rect = sampleDrop.getBoundingClientRect();
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
 }
 
 async function pickFolder() {
@@ -99,6 +162,7 @@ async function startRun() {
     } else if (result.exitCode !== 0) {
       toast("处理结束，有失败或取消");
     }
+    await rescanQueue();
   } catch (err) {
     toast(String(err));
   } finally {
@@ -140,6 +204,28 @@ async function boot() {
   document.getElementById("start").onclick = startRun;
   document.getElementById("cancel").onclick = () => invoke("cancel_job");
   document.getElementById("settingsForm").onsubmit = saveSettings;
+  document.getElementById("pickSampleFiles").onclick = async () => {
+    const paths = await invoke("pick_files");
+    await addSamples(paths || []);
+  };
+  document.getElementById("pickSampleFolders").onclick = async () => {
+    const paths = await invoke("pick_folders");
+    await addSamples(paths || []);
+  };
+  document.getElementById("openSamples").onclick = async () => {
+    const info = await invoke("sample_info");
+    await invoke("open_path", { path: info.root });
+  };
+  document.getElementById("syncSamples").onclick = async () => {
+    try {
+      const stats = await invoke("sync_samples");
+      toast(`已同步清单：新增 ${stats.added}，更新 ${stats.updated}，跳过 ${stats.skipped}`);
+      await refreshSampleCount();
+      await rescanQueue();
+    } catch (err) {
+      toast(String(err));
+    }
+  };
   const theme = localStorage.getItem("plcpak-theme") || "system";
   document.getElementById("theme").value = theme;
   applyTheme(theme);
@@ -147,13 +233,37 @@ async function boot() {
   showPage(localStorage.getItem("plcpak-page") || "quick");
 
   const drop = document.getElementById("drop");
+  const sampleDrop = document.getElementById("sampleDrop");
   drop.ondragover = (event) => { event.preventDefault(); drop.classList.add("over"); };
   drop.ondragleave = () => drop.classList.remove("over");
   drop.ondrop = (event) => event.preventDefault();
+  sampleDrop.ondragover = (event) => {
+    event.preventDefault();
+    droppingSamples = true;
+    sampleDrop.classList.add("over");
+  };
+  sampleDrop.ondragleave = () => {
+    droppingSamples = false;
+    sampleDrop.classList.remove("over");
+  };
+  sampleDrop.ondrop = (event) => event.preventDefault();
 
   await listen("tauri://drag-drop", async (event) => {
     const paths = event.payload.paths || [];
-    for (const path of paths) await addPath(path);
+    const toSamples = dropHitsSamples(event);
+    droppingSamples = false;
+    sampleDrop.classList.remove("over");
+    drop.classList.remove("over");
+    if (toSamples) {
+      await addSamples(paths);
+      return;
+    }
+    const sampleFiles = [];
+    for (const path of paths) {
+      if (await invoke("path_is_dir", { path })) await addPath(path);
+      else sampleFiles.push(path);
+    }
+    if (sampleFiles.length) await addSamples(sampleFiles);
   });
   await listen("job-log", (event) => {
     logEl.textContent += event.payload + "\n";
@@ -169,6 +279,7 @@ async function boot() {
 
   const info = await invoke("app_info");
   document.getElementById("sideFoot").textContent = `v${info.version}\n${info.sevenZip ? "7z 已找到" : "未找到 7z"}`;
+  await refreshSampleCount();
   await loadSettings();
 }
 

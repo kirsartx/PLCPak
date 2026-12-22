@@ -45,6 +45,12 @@ const FLAGS: &[&str] = &[
     "--set-config",
     "-includenameonly",
     "--include-name-only",
+    "-addsample",
+    "--add-sample",
+    "-syncmanifest",
+    "--sync-manifest",
+    "-listsamples",
+    "--list-samples",
 ];
 
 fn eq(a: &str, b: &str) -> bool {

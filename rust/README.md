@@ -23,6 +23,15 @@ cargo build --release
 
 数据目录按 v1.0.75 规则查找（开发时为仓库 `dev\`），也可用环境变量 `PLCPAK_DATA_DIR` 指定。只按名字匹配的文件默认不删，加 `-IncludeNameOnly` 才删。
 
+扫描后如果发现新广告，先加入样本库再删除：
+
+```powershell
+.\target\release\plcpak-cli.exe -AddSample "D:\游戏\新广告.url"
+.\target\release\plcpak-cli.exe -Preview "D:\游戏"
+```
+
+桌面版快速处理页可以把扫描结果或拖入的文件加入样本库，加入后会重新扫描。TUI 预览里按 `A` 可把「仅名字匹配」项加入样本库。
+
 ## 基准
 
 ```powershell

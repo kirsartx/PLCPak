@@ -7,6 +7,7 @@ use plcpak_core::config::{CompressConfig, Preset};
 use plcpak_core::events::{Progress, Sink};
 use plcpak_core::paths::AppPaths;
 use plcpak_core::pipeline::{Engine, Options};
+use plcpak_core::samples::{ImportStats, SampleCounts};
 use plcpak_core::scan::MatchKind;
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State};
@@ -127,25 +128,67 @@ fn cancel_job(state: State<AppState>) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn pick_folders(app: AppHandle) -> Result<Vec<String>, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let picked = app.dialog().file().blocking_pick_folders();
-    Ok(picked
+fn dialog_paths(picked: Option<Vec<tauri_plugin_dialog::FilePath>>) -> Vec<String> {
+    picked
         .unwrap_or_default()
         .into_iter()
         .filter_map(|path| path.into_path().ok())
         .map(|path| path.display().to_string())
-        .collect())
+        .collect()
+}
+
+#[tauri::command]
+async fn pick_folders(app: AppHandle) -> Result<Vec<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_folders())
+            .await
+            .map_err(|e| e.to_string())?;
+    Ok(dialog_paths(picked))
+}
+
+#[tauri::command]
+async fn pick_files(app: AppHandle) -> Result<Vec<String>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let picked =
+        tauri::async_runtime::spawn_blocking(move || app.dialog().file().blocking_pick_files())
+            .await
+            .map_err(|e| e.to_string())?;
+    Ok(dialog_paths(picked))
 }
 
 #[tauri::command]
 fn open_path(path: String) -> Result<(), String> {
-    std::process::Command::new("explorer")
-        .arg(&path)
-        .spawn()
-        .map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    let mut command = std::process::Command::new("explorer");
+    #[cfg(not(windows))]
+    let mut command = std::process::Command::new("xdg-open");
+    command.arg(&path).spawn().map_err(|e| e.to_string())?;
     Ok(())
+}
+
+#[tauri::command]
+fn path_is_dir(path: String) -> bool {
+    PathBuf::from(path).is_dir()
+}
+
+#[tauri::command]
+fn sample_info(state: State<AppState>) -> Result<SampleCounts, String> {
+    let engine = state.engine.lock().map_err(|e| e.to_string())?;
+    Ok(engine.sample_counts())
+}
+
+#[tauri::command]
+fn add_samples(state: State<AppState>, paths: Vec<String>) -> Result<ImportStats, String> {
+    let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+    let paths: Vec<PathBuf> = paths.into_iter().map(PathBuf::from).collect();
+    engine.import_samples(&paths).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn sync_samples(state: State<AppState>) -> Result<ImportStats, String> {
+    let mut engine = state.engine.lock().map_err(|e| e.to_string())?;
+    engine.sync_manifest().map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -216,6 +259,11 @@ pub fn run() {
             cancel_job,
             open_path,
             pick_folders,
+            pick_files,
+            path_is_dir,
+            sample_info,
+            add_samples,
+            sync_samples,
             run_job
         ])
         .run(tauri::generate_context!())

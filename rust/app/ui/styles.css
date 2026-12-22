@@ -48,8 +48,14 @@ nav button.active, nav button:hover { background: rgba(255,255,255,0.1); }
 main { flex: 1; overflow: auto; padding: 24px 28px; }
 h1 { margin: 0 0 6px; font-size: 26px; }
 header p, .empty { color: var(--muted); }
-.drop { margin: 18px 0; border: 1.5px dashed var(--line); background: var(--panel); border-radius: 12px; padding: 22px; display: flex; gap: 12px; align-items: center; }
+.drop { margin: 18px 0; border: 1.5px dashed var(--line); background: var(--panel); border-radius: 12px; padding: 22px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.drop.compact { margin: 10px 0; padding: 12px; }
 .drop.over { border-color: var(--accent); }
+.samples { margin-bottom: 14px; }
+.samples-head { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
+.item { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; flex-wrap: wrap; }
+.item .grow { flex: 1; min-width: 160px; }
+.item button { padding: 4px 8px; font-size: 12px; }
 button, select, input { font: inherit; }
 button { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 8px; padding: 8px 12px; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: white; }
@@ -58,7 +64,6 @@ button:disabled { opacity: 0.5; cursor: default; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin-bottom: 12px; }
 .card h2 { margin: 0 0 8px; font-size: 15px; word-break: break-all; }
 .meta { color: var(--muted); font-size: 13px; margin-bottom: 8px; }
-.item { display: flex; gap: 8px; align-items: center; padding: 3px 0; font-size: 13px; }
 .tag { font-size: 12px; border-radius: 999px; padding: 1px 8px; }
 .tag.hash { background: #fde8e6; color: #9b1c1c; }
 .tag.name { background: #fff4d6; color: #8a5a00; }
