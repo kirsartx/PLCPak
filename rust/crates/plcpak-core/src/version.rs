@@ -14,7 +14,7 @@ mod tests {
 
     #[test]
     fn display_names_use_package_version() {
-        assert_eq!(cli_display_name(), "PLCPak CLI v2.0.0-alpha.1");
-        assert_eq!(tui_display_name(), "PLCPak TUI v2.0.0-alpha.1");
+        assert_eq!(cli_display_name(), "PLCPak CLI v2.0.0-alpha.2");
+        assert_eq!(tui_display_name(), "PLCPak TUI v2.0.0-alpha.2");
     }
 }

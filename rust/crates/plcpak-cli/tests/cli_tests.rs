@@ -30,7 +30,7 @@ fn version_prints_display_name() {
         .arg("--version")
         .assert()
         .success()
-        .stdout(contains("PLCPak CLI v2.0.0-alpha.1"));
+        .stdout(contains("PLCPak CLI v2.0.0-alpha.2"));
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn preview_json_reports_matches_for_path_with_spaces() {
         .unwrap();
     assert!(output.status.success());
     let report: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(report["version"], "2.0.0-alpha.1");
+    assert_eq!(report["version"], "2.0.0-alpha.2");
     assert_eq!(report["exitCode"], 0);
     assert_eq!(report["paths"][0]["matched"], 1);
     assert_eq!(report["paths"][0]["matchedFiles"][0], "sub/广告.txt");
