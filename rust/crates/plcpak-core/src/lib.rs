@@ -1,4 +1,5 @@
 pub mod cancel;
+pub mod cleanup;
 pub mod config;
 pub mod events;
 pub mod fsutil;
