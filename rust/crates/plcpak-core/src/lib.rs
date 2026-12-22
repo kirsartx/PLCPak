@@ -5,6 +5,7 @@ pub mod config;
 pub mod events;
 pub mod fsutil;
 pub mod paths;
+pub mod pipeline;
 pub mod samples;
 pub mod scan;
 pub mod sevenzip;
